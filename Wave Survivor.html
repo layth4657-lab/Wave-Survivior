@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Wave Survivor</title>
+  <style>
+    body {
+      margin: 0;
+      background: black;
+      overflow: hidden;
+      font-family: Arial, sans-serif;
+    }
+    canvas { display: block; margin: auto; background: #111; }
+    .menu {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      color: white;
+      text-align: center;
+    }
+    .menu button, .menu input {
+      margin: 5px;
+      padding: 8px 15px;
+      font-size: 16px;
+      cursor: pointer;
+      border-radius: 8px;
+      border: none;
+      background: #222;
+      color: white;
+    }
+    .menu button:hover, .menu input:hover { background: #444; }
+    .menu label { display: block; margin-top: 10px; font-size: 16px; }
+  </style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+
+<div class="menu" id="menu">
+  <h1>Wave Survivor</h1>
+  <p>Select Difficulty:</p>
+  <button onclick="startGame('Easy')">Easy</button>
+  <button onclick="startGame('Medium')">Medium</button>
+  <button onclick="startGame('Hard')">Hard</button>
+
+  <h3>Movement Keys</h3>
+  <label>Up: <input type="text" id="keyUp" readonly></label>
+  <label>Down: <input type="text" id="keyDown" readonly></label>
+  <label>Left: <input type="text" id="keyLeft" readonly></label>
+  <label>Right: <input type="text" id="keyRight" readonly></label>
+
+  <p style="margin-top:15px;">Click the box and press a key to set it.</p>
+  <p>Collect yellow coins, avoid red enemies.</p>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+class Player {
+  constructor() {
+    this.size = 20;
+    this.color = "lime";
+    this.speed = 5;
+    this.reset();
+  }
+  reset() {
+    this.x = canvas.width/2;
+    this.y = canvas.height/2;
+  }
+  draw() {
+    ctx.fillStyle = this.color;
+    ctx.fillRect(this.x, this.y, this.size, this.size);
+  }
+  move(keys, keyMapping) {
+    if (keys[keyMapping.up]) this.y -= this.speed;
+    if (keys[keyMapping.down]) this.y += this.speed;
+    if (keys[keyMapping.left]) this.x -= this.speed;
+    if (keys[keyMapping.right]) this.x += this.speed;
+
+    this.x = Math.max(0, Math.min(this.x, canvas.width-this.size));
+    this.y = Math.max(0, Math.min(this.y, canvas.height-this.size));
+  }
+}
+
+class Enemy {
+  constructor(difficulty) {
+    this.size = 20;
+    this.x = Math.random() < 0.5 ? 0 : canvas.width - this.size;
+    this.y = Math.random() * canvas.height;
+    this.color = "red";
+    this.speed = difficulty.speed + Math.random()*difficulty.speedVar;
+  }
+  draw() { ctx.fillStyle=this.color; ctx.fillRect(this.x,this.y,this.size,this.size);}
+  update(player) {
+    const dx = player.x - this.x;
+    const dy = player.y - this.y;
+    const dist = Math.hypot(dx, dy);
+    this.x += (dx/dist)*this.speed;
+    this.y += (dy/dist)*this.speed;
+  }
+}
+
+class Coin {
+  constructor() {
+    this.size = 10;
+    this.x = Math.random()*(canvas.width-this.size);
+    this.y = Math.random()*(canvas.height-this.size);
+    this.color="yellow";
+  }
+  draw() {
+    ctx.fillStyle=this.color;
+    ctx.beginPath();
+    ctx.arc(this.x,this.y,this.size,0,Math.PI*2);
+    ctx.fill();
+  }
+}
+
+const player = new Player();
+let enemies=[], coins=[], keys={}, score=0, gameRunning=false, enemyInterval, coinInterval, difficulty=null;
+
+const difficulties = {
+  'Easy': {enemySpawn:2500, speed:2, speedVar:1},
+  'Medium': {enemySpawn:1800, speed:3, speedVar:2},
+  'Hard': {enemySpawn:1200, speed:4, speedVar:3}
+};
+
+let keyMapping = {up:"ArrowUp", down:"ArrowDown", left:"ArrowLeft", right:"ArrowRight"};
+
+// Handle key presses for movement
+window.addEventListener("keydown", e=>keys[e.key]=true);
+window.addEventListener("keyup", e=>keys[e.key]=false);
+
+// Function to remap keys
+function setKeyMapping(inputId, direction){
+  const input = document.getElementById(inputId);
+  input.value = keyMapping[direction]; // show current
+  input.addEventListener("focus", ()=>{
+    input.value = "";
+    const handler = function(e){
+      e.preventDefault();
+      keyMapping[direction] = e.key;
+      input.value = e.key;
+      input.blur();
+      input.removeEventListener("keydown", handler);
+    }
+    input.addEventListener("keydown", handler);
+  });
+}
+
+// Apply key mapping to inputs
+setKeyMapping("keyUp","up");
+setKeyMapping("keyDown","down");
+setKeyMapping("keyLeft","left");
+setKeyMapping("keyRight","right");
+
+// Spawning
+function spawnEnemy(){ if(!gameRunning) return; enemies.push(new Enemy(difficulty)); }
+function spawnCoin(){ if(!gameRunning) return; coins.push(new Coin()); }
+
+function startGame(level){
+  difficulty = difficulties[level];
+
+  document.getElementById("menu").style.display="none";
+  player.reset();
+  enemies=[];
+  coins=[];
+  score=0;
+  gameRunning=true;
+
+  // spawn first enemy & coin
+  spawnEnemy();
+  spawnCoin();
+
+  clearInterval(enemyInterval);
+  clearInterval(coinInterval);
+  enemyInterval = setInterval(spawnEnemy, difficulty.enemySpawn);
+  coinInterval = setInterval(spawnCoin, 3000);
+}
+
+function gameOver(){
+  gameRunning=false;
+  clearInterval(enemyInterval);
+  clearInterval(coinInterval);
+  ctx.fillStyle="white";
+  ctx.font="40px Arial";
+  ctx.textAlign="center";
+  ctx.fillText("Game Over! Score: "+score, canvas.width/2, canvas.height/2);
+
+  setTimeout(()=>{ 
+    document.getElementById("menu").style.display="block"; 
+  }, 3000);
+}
+
+function gameLoop(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  if(gameRunning){
+    player.move(keys, keyMapping);
+    player.draw();
+
+    coins.forEach((coin,cIndex)=>{
+      coin.draw();
+      if(Math.abs(player.x-coin.x)<player.size && Math.abs(player.y-coin.y)<player.size){
+        coins.splice(cIndex,1);
+        score++;
+      }
+    });
+
+    enemies.forEach(enemy=>{
+      enemy.update(player);
+      enemy.draw();
+      if(Math.abs(player.x-enemy.x)<player.size && Math.abs(player.y-enemy.y)<player.size){
+        gameOver();
+      }
+    });
+
+    ctx.fillStyle="white";
+    ctx.font="20px Arial";
+    ctx.textAlign="left";
+    ctx.fillText("Score: "+score, 20, 30);
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
